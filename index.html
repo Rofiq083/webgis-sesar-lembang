@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WebGIS Risiko Sesar Lembang</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.css">
+<style>
+html,body,#map{height:100%;margin:0}
+#panel{
+position:absolute;top:10px;right:10px;z-index:1000;
+background:#fff;padding:10px;border-radius:10px;
+width:280px;box-shadow:0 2px 10px rgba(0,0,0,.25);
+font-family:Arial,sans-serif;
+}
+#panel.hidden{display:none}
+#toggle{
+position:absolute;top:10px;right:10px;z-index:1100;
+background:white;border:none;border-radius:8px;padding:10px;cursor:pointer;
+box-shadow:0 2px 10px rgba(0,0,0,.25);
+}
+.floating{
+position:absolute;bottom:20px;right:20px;z-index:1100;
+background:white;border:none;border-radius:50%;
+width:50px;height:50px;font-size:20px;cursor:pointer;
+box-shadow:0 2px 10px rgba(0,0,0,.25);
+}
+.legend{
+position:absolute;bottom:20px;left:10px;z-index:1000;
+background:white;padding:8px;border-radius:8px;font-size:12px;
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<button id="toggle">☰ Info</button>
+
+<div id="panel">
+<h3>WebGIS Risiko & Evakuasi Sesar Lembang</h3>
+<p><b>GPS:</b> <span id="gps">menunggu...</span></p>
+<p><b>Status:</b> <span id="risk">belum dianalisis</span></p>
+<p>Klik peta untuk menentukan titik aman lalu tekan tombol rute.</p>
+<button onclick="buatRute()">🚶 Buat Jalur Evakuasi</button>
+</div>
+
+<div class="legend">
+<b>Legenda</b><br>
+🔴 Buffer Patahan<br>
+📍 Posisi Saya<br>
+🏃 Jalur Evakuasi
+</div>
+
+<button class="floating" onclick="fokusGPS()">📍</button>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-omnivore@0.3.4/leaflet-omnivore.min.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine@3.2.12/dist/leaflet-routing-machine.min.js"></script>
+<script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+
+<script>
+const map=L.map('map').setView([-6.85,107.6],11);
+
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
+ maxZoom:19, attribution:'© OpenStreetMap'
+}).addTo(map);
+
+document.getElementById('toggle').onclick=()=>{
+ const p=document.getElementById('panel');
+ p.classList.toggle('hidden');
+};
+
+let kml=omnivore.kml('SESAR_LEMBANG.kml')
+.on('ready',function(){
+  map.fitBounds(this.getBounds());
+  this.eachLayer(function(layer){
+      if(layer.setStyle){
+         layer.setStyle({
+            color:'#ff0000',
+            weight:3,
+            fillColor:'#ff0000',
+            fillOpacity:0.35
+         });
+      }
+  });
+}).addTo(map);
+
+let user,userCircle,userPos,safePoint,route;
+
+map.locate({watch:true,enableHighAccuracy:true});
+
+map.on('locationfound',e=>{
+ userPos=e.latlng;
+ document.getElementById('gps').innerText =
+   e.latlng.lat.toFixed(5)+', '+e.latlng.lng.toFixed(5);
+
+ if(!user){
+   user=L.marker(e.latlng).addTo(map);
+   userCircle=L.circle(e.latlng,{radius:e.accuracy}).addTo(map);
+ }else{
+   user.setLatLng(e.latlng);
+   userCircle.setLatLng(e.latlng);
+ }
+
+ cekRisiko();
+});
+
+function cekRisiko(){
+ if(!userPos) return;
+ let danger=false;
+
+ kml.eachLayer(function(layer){
+   if(layer.toGeoJSON){
+     try{
+      const gj=layer.toGeoJSON();
+      if(gj.geometry &&
+         (gj.geometry.type==='Polygon' || gj.geometry.type==='MultiPolygon')){
+           const pt=turf.point([userPos.lng,userPos.lat]);
+           if(turf.booleanPointInPolygon(pt,gj)) danger=true;
+      }
+     }catch(e){}
+   }
+ });
+
+ document.getElementById('risk').innerHTML =
+ danger ? '🔴 Dalam Buffer Patahan' : '🟢 Di luar Buffer';
+}
+
+map.on('click',e=>{
+ if(safePoint) map.removeLayer(safePoint);
+ safePoint=L.marker(e.latlng).addTo(map).bindPopup('Titik Aman').openPopup();
+});
+
+function fokusGPS(){
+ if(userPos) map.setView(userPos,16);
+}
+
+function buatRute(){
+ if(!userPos || !safePoint){
+   alert('GPS atau titik aman belum tersedia');
+   return;
+ }
+ if(route) map.removeControl(route);
+
+ route=L.Routing.control({
+   waypoints:[userPos,safePoint.getLatLng()],
+   routeWhileDragging:false
+ }).addTo(map);
+}
+</script>
+</body>
+</html>
